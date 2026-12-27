@@ -3,7 +3,7 @@
 
 <head>
     <title>Android Web Server</title>
-    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="icon" type="image/png" href="/favicon.png">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
@@ -102,8 +102,7 @@
         }
 
         input[type=file],
-        input[type=text],
-        input[name=dirname] {
+        input[type=text] {
             width: 100%;
             padding: 10px 12px;
             margin: 10px 0 16px 0;
@@ -224,12 +223,6 @@
             <div class="progress-bar" id="progressBar"></div>
         </div>
         <div class="upload-status" id="uploadStatus"></div>
-    </form>
-
-    <form action="{{mkdir_action}}" method="post">
-        <h3>Create Folder</h3>
-        <input name="dirname" placeholder="Folder Name">
-        <button>Create</button>
     </form>
 
     <script>

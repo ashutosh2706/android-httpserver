@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -25,14 +26,24 @@ public class AppInfo extends AppCompatActivity {
         }
 
         Button bugReportBtn = findViewById(R.id.btnReportBug);
-        bugReportBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                String bugReportUrl = "https://github.com/ashutosh2706/android-httpserver/issues/new";
-                Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(bugReportUrl));
-                startActivity(browserIntent);
-            }
+        ImageView githubIv = findViewById(R.id.ivGithub);
+        ImageView linkedInIv = findViewById(R.id.ivLinkedIn);
+        bugReportBtn.setOnClickListener(view -> {
+            String bugReportUrl = "https://github.com/ashutosh2706/android-httpserver/issues/new";
+            Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(bugReportUrl));
+            startActivity(browserIntent);
         });
+        githubIv.setOnClickListener(view -> {
+            String url = "https://github.com/ashutosh2706";
+            Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(browserIntent);
+        });
+        linkedInIv.setOnClickListener(view -> {
+            String url = "https://linkedin.com/in/ashutosh2706";
+            Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(browserIntent);
+        });
+
 
         TextView appVersionTView = findViewById(R.id.tvAppVersion);
         try {

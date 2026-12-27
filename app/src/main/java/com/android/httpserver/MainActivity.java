@@ -22,7 +22,6 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.android.httpserver.component.BottomSheet;
 import com.android.httpserver.component.HistoryViewModel;
 import com.android.httpserver.server.HttpServer;
 import com.android.httpserver.server.ForegroundService;
@@ -30,8 +29,6 @@ import com.android.httpserver.util.NotificationHelper;
 import com.android.httpserver.util.QRGen;
 
 public class MainActivity extends AppCompatActivity {
-
-    public static final int PORT = 8000;
 
     Button startServerBtn;
     TextView fileNameView, ipView;
@@ -59,8 +56,12 @@ public class MainActivity extends AppCompatActivity {
         ipView.setText("");
         qrView.setImageDrawable(null);
 
-        httpServer = HttpServer.getInstance(MainActivity.this, PORT, getContentResolver(), historyViewModel,
-                notificationHelper);
+        httpServer = HttpServer.getInstance(
+                MainActivity.this,
+                getContentResolver(),
+                historyViewModel,
+                notificationHelper
+        );
 
         // Check if we already have directory permission
         if (!hasDirectoryPermission()) {
@@ -165,6 +166,7 @@ public class MainActivity extends AppCompatActivity {
         SERVER_RUNNING = false;
         Toast.makeText(MainActivity.this, "Stopping server", Toast.LENGTH_SHORT).show();
         httpServer.stop();
+        httpServer.clearSessions();
         stopService(new Intent(this, ForegroundService.class));
         qrView.setImageDrawable(null);
         ipView.setText("");
@@ -187,7 +189,7 @@ public class MainActivity extends AppCompatActivity {
 
         String ip = httpServer.getIPAddress();
         if (ip != null && ip.length() > 0) {
-            String address = "http://" + ip + ":" + PORT;
+            String address = "http://" + ip + ":" + Constants.SERVER_PORT;
             Bitmap qrBitmap = null;
             try {
                 qrBitmap = QRGen.generateQR(address);
@@ -215,7 +217,7 @@ public class MainActivity extends AppCompatActivity {
                     startService(serviceIntent);
                 }
 
-                Toast.makeText(MainActivity.this, "Server started on port: " + PORT, Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, "Server started on port: " + Constants.SERVER_PORT, Toast.LENGTH_SHORT).show();
             } catch (Exception e) {
                 SERVER_RUNNING = false;
                 Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
@@ -246,6 +248,10 @@ public class MainActivity extends AppCompatActivity {
                 startActivity(new Intent(MainActivity.this, AppInfo.class));
                 return true;
 
+            case R.id.action_settings:
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+                return true;
+
             default:
                 return super.onOptionsItemSelected(item);
         }
@@ -268,6 +274,7 @@ public class MainActivity extends AppCompatActivity {
         super.onDestroy();
         if (httpServer != null) {
             httpServer.stop();
+            httpServer.clearSessions();
             httpServer = null;
         }
         stopService(new Intent(this, ForegroundService.class));
