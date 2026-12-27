@@ -17,11 +17,6 @@ public class SettingsActivity extends AppCompatActivity {
 
     private SharedPreferences preferences;
 
-    private static final String PREF_NAME = "AppSettings";
-    private static final String KEY_ANONYMOUS_ACCESS = "anonymous_access";
-    private static final String KEY_PASSWORD = "login_code";
-
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -35,15 +30,15 @@ public class SettingsActivity extends AppCompatActivity {
         switchEnable = findViewById(R.id.anonymousConnectionSwitch);
         txtLoginCode = findViewById(R.id.txtLoginCode);
         preferences = getSharedPreferences(
-                PREF_NAME,
+                Constants.SETTINGS_PREFERENCES,
                 MODE_PRIVATE
         );
 
         boolean anonymousEnabled =
-                preferences.getBoolean(KEY_ANONYMOUS_ACCESS, true);
+                preferences.getBoolean(Constants.KEY_ANONYMOUS_ACCESS, true);
 
         String savedValue =
-                preferences.getString(KEY_PASSWORD, "0000");
+                preferences.getString(Constants.KEY_LOGIN_CODE, "0000");
 
         switchEnable.setChecked(anonymousEnabled);
 
@@ -54,7 +49,7 @@ public class SettingsActivity extends AppCompatActivity {
         switchEnable.setOnCheckedChangeListener((buttonView, isChecked) -> {
 
             preferences.edit()
-                    .putBoolean(KEY_ANONYMOUS_ACCESS, isChecked)
+                    .putBoolean(Constants.KEY_ANONYMOUS_ACCESS, isChecked)
                     .apply();
 
             updateLoginCodeState(isChecked);
@@ -86,7 +81,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void showLoginCodeDialog() {
 
-        String currentValue = preferences.getString(KEY_PASSWORD, "0000");
+        String currentValue = preferences.getString(Constants.KEY_LOGIN_CODE, "0000");
 
         EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -113,7 +108,7 @@ public class SettingsActivity extends AppCompatActivity {
 
                         // Save value
                         preferences.edit()
-                                .putString(KEY_PASSWORD, newValue)
+                                .putString(Constants.KEY_LOGIN_CODE, newValue)
                                 .apply();
 
                         // Update displayed value

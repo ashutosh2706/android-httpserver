@@ -34,7 +34,6 @@
         </activity>
         <activity
             android:name=".SettingsActivity"
-            android:label="Settings"
             android:exported="false"
             android:parentActivityName=".MainActivity">
             <meta-data

@@ -18,6 +18,9 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -32,6 +35,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import fi.iki.elonen.NanoHTTPD;
 
@@ -42,6 +46,10 @@ public final class HttpServer extends NanoHTTPD {
     private final HistoryViewModel historyViewModel;
     private final NotificationHelper notificationHelper;
     private static HttpServer INSTANCE;
+    private static final String SESSION_COOKIE = "httpserver_session";
+    private static final long SESSION_TTL_MILLIS = 5 * 60 * 1000L;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private final Map<String, Long> sessions = new ConcurrentHashMap<>();
 
     private HttpServer(Context context, int port, ContentResolver contentResolver, HistoryViewModel historyViewModel,
             NotificationHelper notificationHelper) {
@@ -52,10 +60,10 @@ public final class HttpServer extends NanoHTTPD {
         this.notificationHelper = notificationHelper;
     }
 
-    public static HttpServer getInstance(Context context, int port, ContentResolver contentResolver,
+    public static HttpServer getInstance(Context context, ContentResolver contentResolver,
             HistoryViewModel historyViewModel, NotificationHelper notificationHelper) {
         if (INSTANCE == null) {
-            INSTANCE = new HttpServer(context, port, contentResolver, historyViewModel, notificationHelper);
+            INSTANCE = new HttpServer(context, Constants.SERVER_PORT, contentResolver, historyViewModel, notificationHelper);
         }
         return INSTANCE;
     }
@@ -93,25 +101,157 @@ public final class HttpServer extends NanoHTTPD {
         Method method = session.getMethod();
         String uri = session.getUri();
 
+        if (Method.GET.equals(method) && ("/favicon.png".equals(uri) || "/favicon.ico".equals(uri))) {
+            return faviconResponse();
+        }
+
+        String sessionToken = null;
+        if (!isAnonymousAccessEnabled()) {
+            if (Method.POST.equals(method) && "/login".equals(uri)) {
+                return handleLogin(session);
+            }
+            sessionToken = getValidSession(session);
+            if (sessionToken == null) {
+                Response response = loginPage(Response.Status.UNAUTHORIZED, "");
+                response.addHeader("Set-Cookie", SESSION_COOKIE + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+                return response;
+            }
+        }
+
+        Response response;
         try {
             if (Method.GET.equals(method)) {
                 if (uri.equals("/") || uri.startsWith("/browse")) {
-                    return handleBrowse(uri);
+                    response = handleBrowse(uri);
                 } else if (uri.startsWith("/download/")) {
-                    return handleDownload(uri);
+                    response = handleDownload(uri);
+                } else {
+                    response = errorResponse(Response.Status.NOT_FOUND, "404", "");
                 }
             } else if (Method.POST.equals(method)) {
                 if (uri.startsWith("/upload")) {
-                    return handleUpload(session, uri);
-                } else if (uri.startsWith("/mkdir")) {
-                    return handleMkdir(session, uri);
+                    response = handleUpload(session, uri);
+                } else {
+                    response = errorResponse(Response.Status.NOT_FOUND, "404", "");
                 }
+            } else {
+                response = errorResponse(Response.Status.NOT_FOUND, "404", "");
             }
         } catch (Exception e) {
-            return errorResponse(Response.Status.INTERNAL_ERROR, "500", e.getClass().getSimpleName());
+            response = errorResponse(Response.Status.INTERNAL_ERROR, "500", e.getClass().getSimpleName());
         }
 
-        return errorResponse(Response.Status.NOT_FOUND, "404", "");
+        if (sessionToken != null) {
+            response.addHeader("Set-Cookie", sessionCookie(sessionToken));
+        }
+        return response;
+    }
+
+    private Response faviconResponse() {
+        try {
+            Response response = newChunkedResponse(
+                    Response.Status.OK,
+                    MimeTypes.IMAGE_PNG,
+                    context.getAssets().open("favicon.png"));
+            response.addHeader("Cache-Control", "public, max-age=86400");
+            return response;
+        } catch (IOException e) {
+            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MimeTypes.TEXT_PLAIN,
+                    "Unable to load favicon");
+        }
+    }
+
+    public void clearSessions() {
+        sessions.clear();
+    }
+
+    private boolean isAnonymousAccessEnabled() {
+        SharedPreferences prefs = context.getSharedPreferences(Constants.SETTINGS_PREFERENCES, Context.MODE_PRIVATE);
+        return prefs.getBoolean(Constants.KEY_ANONYMOUS_ACCESS, true);
+    }
+
+    private String getValidSession(IHTTPSession session) {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, Long> entry : sessions.entrySet()) {
+            if (entry.getValue() <= now) {
+                sessions.remove(entry.getKey(), entry.getValue());
+            }
+        }
+
+        String cookieHeader = session.getHeaders().get("cookie");
+        if (cookieHeader == null) {
+            return null;
+        }
+
+        String token = null;
+        for (String cookie : cookieHeader.split(";")) {
+            String value = cookie.trim();
+            String prefix = SESSION_COOKIE + "=";
+            if (value.startsWith(prefix)) {
+                token = value.substring(prefix.length());
+                break;
+            }
+        }
+
+        if (token == null || token.isEmpty()) {
+            return null;
+        }
+        Long expiresAt = sessions.get(token);
+        if (expiresAt == null || expiresAt <= now) {
+            sessions.remove(token);
+            return null;
+        }
+        sessions.put(token, now + SESSION_TTL_MILLIS);
+        return token;
+    }
+
+    private Response handleLogin(IHTTPSession session) {
+        try {
+            Map<String, String> body = new HashMap<>();
+            session.parseBody(body);
+            List<String> submittedValues = session.getParameters().get("code");
+            String submittedCode = submittedValues == null || submittedValues.isEmpty() ? "" : submittedValues.get(0);
+            SharedPreferences prefs = context.getSharedPreferences(Constants.SETTINGS_PREFERENCES, Context.MODE_PRIVATE);
+            String configuredCode = prefs.getString(Constants.KEY_LOGIN_CODE, "0000");
+
+            if (!configuredCode.isEmpty() && MessageDigest.isEqual(
+                    configuredCode.getBytes(StandardCharsets.UTF_8), submittedCode.getBytes(StandardCharsets.UTF_8))) {
+                byte[] randomBytes = new byte[32];
+                SECURE_RANDOM.nextBytes(randomBytes);
+                String token = toHex(randomBytes);
+                sessions.put(token, System.currentTimeMillis() + SESSION_TTL_MILLIS);
+                Response response = newFixedLengthResponse(Response.Status.REDIRECT, MimeTypes.TEXT_HTML, "");
+                response.addHeader("Location", "/");
+                response.addHeader("Set-Cookie", sessionCookie(token));
+                return response;
+            }
+        } catch (Exception ignored) {
+        }
+        return loginPage(Response.Status.UNAUTHORIZED, "Incorrect access code. Try again.");
+    }
+
+    private Response loginPage(Response.Status status, String error) {
+        try (InputStream input = context.getAssets().open("login")) {
+            byte[] buffer = new byte[input.available()];
+            int length = input.read(buffer);
+            String html = new String(buffer, 0, length, StandardCharsets.UTF_8);
+            html = html.replace("{{login_error}}", escapeHtml(error));
+            return newFixedLengthResponse(status, MimeTypes.TEXT_HTML, html);
+        } catch (IOException e) {
+            return newFixedLengthResponse(status, MimeTypes.TEXT_PLAIN, "Login required");
+        }
+    }
+
+    private String sessionCookie(String token) {
+        return SESSION_COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=300";
+    }
+
+    private String toHex(byte[] bytes) {
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            result.append(String.format(Locale.US, "%02x", value & 0xff));
+        }
+        return result.toString();
     }
 
     private Response handleBrowse(String uri) {
@@ -291,51 +431,6 @@ public final class HttpServer extends NanoHTTPD {
         return response;
     }
 
-    private Response handleMkdir(IHTTPSession session, String uri) throws IOException, ResponseException {
-        String path = "";
-        if (uri.startsWith("/mkdir/")) {
-            path = uri.substring("/mkdir/".length());
-        }
-        try {
-            path = URLDecoder.decode(path, "UTF-8");
-        } catch (Exception ignored) {
-        }
-        if (path.endsWith("/"))
-            path = path.substring(0, path.length() - 1);
-
-        DocumentFile folder = navigateToPath(path);
-        if (folder == null || !folder.isDirectory()) {
-            return errorResponse(Response.Status.NOT_FOUND, "404", "");
-        }
-
-        Map<String, String> files = new HashMap<>();
-        session.parseBody(files);
-        Map<String, List<String>> params = session.getParameters();
-
-        String dirname = "";
-        if (params.containsKey("dirname")) {
-            List<String> values = params.get("dirname");
-            if (values != null && !values.isEmpty()) {
-                dirname = values.get(0).trim();
-            }
-        }
-
-        if (!dirname.isEmpty()) {
-            dirname = dirname.replace("/", "").replace("\\", "").replace("\0", "");
-            if (!dirname.isEmpty()) {
-                DocumentFile existingDir = folder.findFile(dirname);
-                if (existingDir == null || !existingDir.isDirectory()) {
-                    folder.createDirectory(dirname);
-                }
-            }
-        }
-
-        String redirectPath = path.isEmpty() ? "/browse" : "/browse/" + path;
-        Response response = newFixedLengthResponse(Response.Status.REDIRECT, MimeTypes.TEXT_HTML, "");
-        response.addHeader("Location", redirectPath);
-        return response;
-    }
-
     private String buildBrowseHtml(List<Map<String, String>> items, String path, String parent) {
         // Load template from assets
         String template;
@@ -378,7 +473,6 @@ public final class HttpServer extends NanoHTTPD {
 
         // Build action URLs
         String uploadAction = path.isEmpty() ? "/upload" : "/upload/" + encodePathSegments(path);
-        String mkdirAction = path.isEmpty() ? "/mkdir" : "/mkdir/" + encodePathSegments(path);
 
         // Replace placeholders
         String html = template;
@@ -386,7 +480,6 @@ public final class HttpServer extends NanoHTTPD {
         html = html.replace("{{parent_link}}", parentLink);
         html = html.replace("{{table_rows}}", rows.toString());
         html = html.replace("{{upload_action}}", uploadAction);
-        html = html.replace("{{mkdir_action}}", mkdirAction);
 
         return html;
     }
