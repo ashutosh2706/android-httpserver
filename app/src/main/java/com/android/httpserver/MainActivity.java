@@ -22,7 +22,6 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.android.httpserver.component.BottomSheet;
 import com.android.httpserver.component.HistoryViewModel;
 import com.android.httpserver.server.HttpServer;
 import com.android.httpserver.server.ForegroundService;
@@ -244,6 +243,10 @@ public class MainActivity extends AppCompatActivity {
 
             case R.id.action_info:
                 startActivity(new Intent(MainActivity.this, AppInfo.class));
+                return true;
+
+            case R.id.action_settings:
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
                 return true;
 
             default:

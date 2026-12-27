@@ -25,13 +25,10 @@ public class AppInfo extends AppCompatActivity {
         }
 
         Button bugReportBtn = findViewById(R.id.btnReportBug);
-        bugReportBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                String bugReportUrl = "https://github.com/ashutosh2706/android-httpserver/issues/new";
-                Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(bugReportUrl));
-                startActivity(browserIntent);
-            }
+        bugReportBtn.setOnClickListener(view -> {
+            String bugReportUrl = "https://github.com/ashutosh2706/android-httpserver/issues/new";
+            Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(bugReportUrl));
+            startActivity(browserIntent);
         });
 
         TextView appVersionTView = findViewById(R.id.tvAppVersion);
